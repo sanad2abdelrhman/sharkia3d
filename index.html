@@ -8,6 +8,12 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="./fonts.css">
 <style>
+  @font-face{font-family:'Amiri';font-style:normal;font-weight:700;font-display:swap;
+    src:url('./amiri-arabic-700.woff2') format('woff2');
+    unicode-range:U+0600-06FF,U+0750-077F,U+08E3-08FF,U+200C-200E,U+FB50-FDFF,U+FE70-FEFC;}
+  @font-face{font-family:'Amiri';font-style:normal;font-weight:400;font-display:swap;
+    src:url('./amiri-arabic-400.woff2') format('woff2');
+    unicode-range:U+0600-06FF,U+0750-077F,U+08E3-08FF,U+200C-200E,U+FB50-FDFF,U+FE70-FEFC;}
   :root{
     --ink:#0f1720; --paper:#f6f8f9; --muted:#5b6b78; --line:rgba(15,23,32,.12);
     --accent:#1f6f8b; --accent2:#c2703d;
@@ -23,7 +29,7 @@
   .card{background:rgba(255,255,255,.92);backdrop-filter:blur(6px);border:1px solid var(--line);
         border-radius:14px;box-shadow:0 6px 20px rgba(9,20,30,.16)}
   #title{padding:10px 14px;max-width:min(70vw,420px)}
-  #title h1{margin:0;font-size:16px;font-weight:700;letter-spacing:.2px}
+  #title h1{margin:0;font-size:16px;font-weight:700;letter-spacing:0}
   #title p{margin:3px 0 0;font-size:12px;color:var(--muted);line-height:1.45}
   #badge{padding:8px 12px;font-size:11.5px;color:var(--muted);line-height:1.6;text-align:right;direction:rtl}
   #badge b{color:var(--ink);font-weight:600}
@@ -56,7 +62,7 @@
   .lbl.school{font-size:10.5px;color:#26323a;background:rgba(255,255,255,.88);padding:1px 5px;border-radius:5px}
   .lbl.shop{font-size:10.5px;color:#3a2f16;background:rgba(255,246,214,.9);padding:1px 5px;border-radius:5px}
   .lbl.park{font-size:10.5px;color:#1f3d24;background:rgba(226,244,222,.9);padding:1px 5px;border-radius:5px}
-  .lbl.place{font-size:11px;color:#4a5560;background:transparent;font-weight:700;letter-spacing:.2px}
+  .lbl.place{font-size:11px;color:#4a5560;background:transparent;font-weight:700;letter-spacing:0}
 
   #note.hidden{display:none}
   #note{position:fixed;bottom:calc(62px + env(safe-area-inset-bottom));left:12px;max-width:min(52vw,360px);
@@ -69,12 +75,12 @@
     transition:opacity .8s ease;opacity:1}
   #splash.gone{opacity:0;pointer-events:none}
   #splash .spin{text-align:center;padding:0 22px}
-  #splash .bism{font-family:"Cairo",serif;font-weight:700;color:#f4ecd9;
-    font-size:clamp(24px,6.2vw,52px);line-height:1.9;letter-spacing:0;
-    text-shadow:0 2px 24px rgba(220,190,120,.18)}
+  #splash .bism{font-family:"Amiri","Cairo",serif;font-weight:700;color:#f6eeda;
+    font-size:clamp(30px,7.4vw,62px);line-height:1.55;letter-spacing:0;
+    text-shadow:0 2px 26px rgba(220,190,120,.22)}
   #splash .rule{width:min(64vw,320px);height:1px;margin:22px auto 18px;
     background:linear-gradient(90deg,transparent,rgba(214,182,110,.85),transparent)}
-  #splash .ssub{color:#9fb2c0;font-size:13px;letter-spacing:.4px}
+  #splash .ssub{color:#a9bcc9;font-size:13.5px;letter-spacing:0}
   #splash button{margin-top:26px;font-family:"Cairo",sans-serif;font-size:15px;
     padding:12px 34px;border-radius:999px;border:1px solid rgba(214,182,110,.6);
     background:rgba(214,182,110,.12);color:#f0e4c8;cursor:pointer}
@@ -262,7 +268,7 @@ function main({ terrain, world }) {
   scene.add(fill);
 
   // sun for the walk-through: real cast shadows over the street patch
-  const streetSun = new THREE.DirectionalLight(0xfff2d6, 2.35);
+  const streetSun = new THREE.DirectionalLight(0xfff0cc, 2.95);
   streetSun.castShadow = true;
   streetSun.shadow.mapSize.set(window.innerWidth < 700 ? 1024 : 2048, window.innerWidth < 700 ? 1024 : 2048);
   streetSun.shadow.camera.left = -330; streetSun.shadow.camera.right = 330;
@@ -949,7 +955,7 @@ function main({ terrain, world }) {
     }
     const sideM = accMesh(side, new THREE.MeshLambertMaterial({ color: '#b3aea3', side: THREE.DoubleSide }), true);
     if (sideM) grp.add(sideM);
-    const aspM = accMesh(asp, new THREE.MeshLambertMaterial({ color: '#4b4f52', side: THREE.DoubleSide }), true);
+    const aspM = accMesh(asp, new THREE.MeshLambertMaterial({ color: '#5d6266', side: THREE.DoubleSide }), true);
     if (aspM) grp.add(aspM);
     const markM = accMesh(mark, new THREE.MeshLambertMaterial({ color: '#e9e6d8', side: THREE.DoubleSide }), true);
     if (markM) grp.add(markM);
@@ -1102,7 +1108,7 @@ function main({ terrain, world }) {
         shad.n += 4;
       };
       for (const b of placed) {
-        const ox = b.h * 0.52, oz = b.h * 1.18;
+        const ox = -b.h * 0.62, oz = -b.h * 0.54;
         const pts = b.pts;
         for (let i = 0; i < pts.length; i++) {
           const a = pts[i], c = pts[(i + 1) % pts.length];
@@ -1124,7 +1130,7 @@ function main({ terrain, world }) {
         g.setAttribute('position', new THREE.Float32BufferAttribute(shad.v, 3));
         g.setIndex(shad.i);
         const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({
-          color: 0x0a1620, transparent: true, opacity: 0.4, depthWrite: false, side: THREE.DoubleSide,
+          color: 0x101b26, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide,
           polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4
         }));
         m.renderOrder = 2;
@@ -1392,7 +1398,7 @@ function main({ terrain, world }) {
     const st = street.data.start;
     street.pos.set(st.p[0], 0, st.p[1]);
     streetSun.target.position.set(st.p[0], 0, st.p[1]);
-    streetSun.position.set(st.p[0] - 235, 175, st.p[1] - 70);
+    streetSun.position.set(st.p[0] + 330, 190, st.p[1] + 285);
     hemi.intensity = 0.42;
     streetSun.visible = true;
     street.yaw = street.tYaw = Math.atan2(-st.dir[0], -st.dir[1]);
