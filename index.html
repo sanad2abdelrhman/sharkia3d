@@ -50,7 +50,13 @@
   .lbl.road{font-size:10.5px;color:#3a2f16;background:rgba(255,248,225,.82);padding:1px 5px;border-radius:5px}
   .lbl.poi{font-size:11px;color:#12303c;background:rgba(255,255,255,.85);padding:2px 6px;border-radius:6px;
        border:1px solid rgba(31,111,139,.35)}
-  .lbl.stadium,.lbl.station{font-size:11px;color:#fff;background:rgba(31,111,139,.9);padding:2px 6px;border-radius:6px}
+  .lbl.stadium,.lbl.station,.lbl.uni{font-size:11px;color:#fff;background:rgba(31,111,139,.92);padding:2px 6px;border-radius:6px}
+  .lbl.gov{font-size:11px;color:#fff;background:rgba(122,79,31,.9);padding:2px 6px;border-radius:6px}
+  .lbl.mosque{font-size:10.5px;color:#123a2a;background:rgba(224,244,232,.9);padding:1px 5px;border-radius:5px}
+  .lbl.school{font-size:10.5px;color:#26323a;background:rgba(255,255,255,.88);padding:1px 5px;border-radius:5px}
+  .lbl.shop{font-size:10.5px;color:#3a2f16;background:rgba(255,246,214,.9);padding:1px 5px;border-radius:5px}
+  .lbl.park{font-size:10.5px;color:#1f3d24;background:rgba(226,244,222,.9);padding:1px 5px;border-radius:5px}
+  .lbl.place{font-size:11px;color:#4a5560;background:transparent;font-weight:700;letter-spacing:.2px}
 
   #note{position:fixed;bottom:calc(62px + env(safe-area-inset-bottom));left:12px;max-width:min(52vw,360px);
         font-size:10.5px;line-height:1.5;color:#20303c;background:rgba(255,255,255,.8);
@@ -85,7 +91,7 @@
   <div id="badge" class="card">
     <b>OSM</b> roads, names, water<br>
     <b>MS</b> building footprints (ODbL)<br>
-    <b>SRTM</b> terrain (open tiles)<br>
+    <b>SRTM</b> terrain · <b>ESA</b> land cover<br>
     <b>Demo</b> low detail
   </div>
 </div>
@@ -93,8 +99,9 @@
 <div id="labels"></div>
 
 <div id="note">
-  المصادر: طرق وأسماء ومباني من OpenStreetMap (ODbL)، ومباني إضافية من Microsoft Global Building Footprints (ODbL)،
-  والارتفاعات من بيانات SRTM المفتوحة. مقياس الارتفاع مكبَّر ٢.٢ مرة لتوضيح التضاريس.
+  المصادر: خرائط ومباني وطرق من <span dir="ltr">OpenStreetMap</span>، ومباني إضافية من
+  <span dir="ltr">Microsoft Global Building Footprints</span>، وارتفاعات <span dir="ltr">SRTM</span>،
+  وغطاء الأرض من <span dir="ltr">ESA WorldCover 2021</span>. الارتفاع مكبَّر ٢.٢ مرة.
 </div>
 
 <div id="dock">
@@ -126,8 +133,8 @@ async function load() {
   const bar = $('#pbar');
   bar.style.width = '18%';
   const [terrain, world] = await Promise.all([
-    fetch('./terrain.json').then(r => r.json()),
-    fetch('./world2.json').then(r => r.json())
+    fetch('./terrain3.json').then(r => r.json()),
+    fetch('./world3.json').then(r => r.json())
   ]);
   bar.style.width = '62%';
   return { terrain, world };
@@ -135,7 +142,7 @@ async function load() {
 
 function main({ terrain, world }) {
   // ---------- projection ----------
-  const { lat0, lat1, lon0, lon1, nx, ny, h } = terrain;
+  const { lat0, lat1, lon0, lon1, nx, ny, h, lc } = terrain;
   const CLAT = (lat0 + lat1) / 2, CLON = (lon0 + lon1) / 2;
   const MX = 111320 * Math.cos(CLAT * Math.PI / 180), MZ = 110540;
   const W = (lon1 - lon0) * MX, D = (lat1 - lat0) * MZ;
@@ -194,7 +201,19 @@ function main({ terrain, world }) {
   const col = new Float32Array(vcount * 3);
   let hmin = Infinity, hmax = -Infinity;
   for (let k = 0; k < vcount; k++) { if (h[k] < hmin) hmin = h[k]; if (h[k] > hmax) hmax = h[k]; }
-  const cLow = new THREE.Color('#6f8c52');   // farmland
+  const LC_COLOR = {
+    10: new THREE.Color('#4a6b39'),   // tree cover
+    20: new THREE.Color('#7a8351'),   // shrub
+    30: new THREE.Color('#7f9557'),   // grass
+    40: new THREE.Color('#93a25e'),   // cropland
+    50: new THREE.Color('#9d9a8b'),   // built-up
+    60: new THREE.Color('#bfae87'),   // bare / sparse
+    80: new THREE.Color('#3d7f9c'),   // water
+    90: new THREE.Color('#6f9070'),   // wetland
+    95: new THREE.Color('#6f9070'),
+    100: new THREE.Color('#8b9a7a')
+  };
+  const cLow = new THREE.Color('#93a25e');   // farmland
   const cMid = new THREE.Color('#9ba267');
   const cHigh = new THREE.Color('#c3b48c');  // sandy high ground
   const tmpC = new THREE.Color();
@@ -205,8 +224,8 @@ function main({ terrain, world }) {
       pos[k * 3 + 1] = h[k] * EX;
       pos[k * 3 + 2] = Z0 + j * cellZ;
       const t = (h[k] - hmin) / Math.max(1, hmax - hmin);
-      if (t < 0.5) tmpC.copy(cLow).lerp(cMid, t / 0.5);
-      else tmpC.copy(cMid).lerp(cHigh, (t - 0.5) / 0.5);
+      const base = (lc && LC_COLOR[lc[k]]) ? LC_COLOR[lc[k]] : cLow;
+      tmpC.copy(base).lerp(cHigh, t * 0.16);
       col[k * 3] = tmpC.r; col[k * 3 + 1] = tmpC.g; col[k * 3 + 2] = tmpC.b;
     }
   }
@@ -387,9 +406,15 @@ function main({ terrain, world }) {
   }
   addLabel(world.centers.mq[0], world.centers.mq[1], 'منيا القمح', 'town', 0, 34000, 0);
   addLabel(world.centers.zag[0], world.centers.zag[1], 'الزقازيق', 'town', 0, 34000, 0);
+  const POI_STYLE = {
+    2: ['uni', 16000, 1], 3: ['stadium', 16000, 1], 4: ['station', 16000, 1],
+    5: ['poi', 13000, 1], 6: ['gov', 14000, 1], 7: ['shop', 7000, 1.5],
+    8: ['mosque', 5000, 1.5], 9: ['school', 5000, 1.5], 10: ['park', 9000, 1.5],
+    11: ['shop', 6000, 1.5], 12: ['place', 22000, 1.2], 13: ['poi', 14000, 1]
+  };
   for (const [x, z, name, kind] of (world.pl || [])) {
-    const cls = kind === 3 ? 'stadium' : kind === 4 ? 'station' : 'poi';
-    addLabel(x, z, name, cls, 0, 16000, 1);
+    const st = POI_STYLE[kind] || ['poi', 12000, 1];
+    addLabel(x, z, name, st[0], 0, st[1], st[2]);
   }
   const townNames = new Set(['منيا القمح', 'الزقازيق']);
   for (const [x, z, name, cls] of (world.rl || [])) {
