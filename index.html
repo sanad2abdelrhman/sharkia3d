@@ -392,11 +392,11 @@ function main({ terrain, world }) {
       views.all = { target: new THREE.Vector3(0, 0, 0), dist: 19500, pitch: 0.86, yaw: 0.0 };
     } else {
       const yaw = baseYaw + Math.PI / 2;
-      const dv = (sep / 2 + 3800) / Math.tan(vfov / 2);
-      const dh = 6500 / Math.tan(hfov / 2);
+      const dv = (sep / 2 + 2600) / Math.tan(vfov / 2);
+      const dh = 5200 / Math.tan(hfov / 2);
       views.all = {
         target: new THREE.Vector3((mq[0] + zg[0]) / 2, 0, (mq[1] + zg[1]) / 2),
-        dist: Math.min(44000, Math.max(dv, dh) * 1.05), pitch: 1.12, yaw
+        dist: Math.min(44000, Math.max(dv, dh) * 1.14), pitch: 1.42, yaw
       };
     }
     views.mq = { target: new THREE.Vector3(mq[0], 0, mq[1]), dist: 4200, pitch: 0.72, yaw: 0.35 };
