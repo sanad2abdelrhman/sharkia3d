@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#0f1720">
 <title>خريطة الشرقية 3D — منيا القمح والزقازيق</title>
 <link rel="icon" href="data:,">
+<link rel="stylesheet" href="./fonts.css">
 <style>
   :root{
     --ink:#0f1720; --paper:#f6f8f9; --muted:#5b6b78; --line:rgba(15,23,32,.12);
@@ -13,7 +14,7 @@
   }
   *{box-sizing:border-box}
   html,body{height:100%;margin:0;overflow:hidden;background:#9fb8cc;
-    font-family:"Segoe UI",Tahoma,"Noto Naskh Arabic",Arial,sans-serif;color:var(--ink);
+    font-family:"Cairo","Segoe UI",Tahoma,"Noto Naskh Arabic",Arial,sans-serif;color:var(--ink);
     -webkit-tap-highlight-color:transparent;}
   canvas{display:block;width:100%;height:100%;touch-action:none;outline:none}
 
@@ -41,8 +42,15 @@
   .town{position:absolute;transform:translate(-50%,-100%);white-space:nowrap;
         background:rgba(15,23,32,.82);color:#fff;font-size:12.5px;padding:5px 9px;border-radius:8px;
         border:1px solid rgba(255,255,255,.18);box-shadow:0 4px 14px rgba(0,0,0,.25)}
-  .town:after{content:"";position:absolute;left:50%;top:100%;width:1px;height:12px;background:rgba(15,23,32,.5)}
-  .town small{opacity:.7;font-size:10.5px;margin-inline-start:5px}
+  .lbl{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;pointer-events:none;
+       text-shadow:0 1px 2px rgba(255,255,255,.7)}
+  .lbl.town{transform:translate(-50%,-100%);background:rgba(15,23,32,.85);color:#fff;font-size:12.5px;
+       padding:5px 9px;border-radius:8px;border:1px solid rgba(255,255,255,.18);
+       box-shadow:0 4px 14px rgba(0,0,0,.25);text-shadow:none;font-weight:700}
+  .lbl.road{font-size:10.5px;color:#3a2f16;background:rgba(255,248,225,.82);padding:1px 5px;border-radius:5px}
+  .lbl.poi{font-size:11px;color:#12303c;background:rgba(255,255,255,.85);padding:2px 6px;border-radius:6px;
+       border:1px solid rgba(31,111,139,.35)}
+  .lbl.stadium,.lbl.station{font-size:11px;color:#fff;background:rgba(31,111,139,.9);padding:2px 6px;border-radius:6px}
 
   #note{position:fixed;bottom:calc(62px + env(safe-area-inset-bottom));left:12px;max-width:min(52vw,360px);
         font-size:10.5px;line-height:1.5;color:#20303c;background:rgba(255,255,255,.8);
@@ -57,10 +65,12 @@
   #err{display:none;position:fixed;inset:auto 16px 96px 16px;background:#7a1f1f;color:#fff;
        padding:12px 14px;border-radius:12px;font-size:13px;z-index:30}
   @media (max-width:520px){
-    #title h1{font-size:14.5px} #title p{font-size:11px}
+    #title{padding:8px 11px;max-width:calc(100vw - 24px)}
+    #title h1{font-size:13.5px} #title p{font-size:10px;margin-top:2px}
     #badge{display:none}
-    #note{max-width:calc(100vw - 24px);bottom:calc(74px + env(safe-area-inset-bottom));font-size:10px}
-    button{font-size:13px;padding:10px 13px}
+    #note{max-width:calc(100vw - 24px);bottom:calc(74px + env(safe-area-inset-bottom));font-size:9.5px;line-height:1.4}
+    button{font-size:12.5px;padding:9px 11px}
+    #dock{gap:6px}
   }
 </style>
 </head>
@@ -73,7 +83,8 @@
     <p>منيا القمح والزقازيق — نسخة تجريبية أولى. اسحب بإصبعك للف والدوران، وقرّب باصبعين.</p>
   </div>
   <div id="badge" class="card">
-    <b>OSM</b> roads, buildings, water<br>
+    <b>OSM</b> roads, names, water<br>
+    <b>MS</b> building footprints (ODbL)<br>
     <b>SRTM</b> terrain (open tiles)<br>
     <b>Demo</b> low detail
   </div>
@@ -116,7 +127,7 @@ async function load() {
   bar.style.width = '18%';
   const [terrain, world] = await Promise.all([
     fetch('./terrain.json').then(r => r.json()),
-    fetch('./world.json').then(r => r.json())
+    fetch('./world2.json').then(r => r.json())
   ]);
   bar.style.width = '62%';
   return { terrain, world };
@@ -183,9 +194,9 @@ function main({ terrain, world }) {
   const col = new Float32Array(vcount * 3);
   let hmin = Infinity, hmax = -Infinity;
   for (let k = 0; k < vcount; k++) { if (h[k] < hmin) hmin = h[k]; if (h[k] > hmax) hmax = h[k]; }
-  const cLow = new THREE.Color('#86996a');   // farmland
-  const cMid = new THREE.Color('#a3a97e');
-  const cHigh = new THREE.Color('#b3a582');  // sandy high ground
+  const cLow = new THREE.Color('#6f8c52');   // farmland
+  const cMid = new THREE.Color('#9ba267');
+  const cHigh = new THREE.Color('#c3b48c');  // sandy high ground
   const tmpC = new THREE.Color();
   for (let j = 0; j < ny; j++) {
     for (let i = 0; i < nx; i++) {
@@ -365,19 +376,30 @@ function main({ terrain, world }) {
   scene.add(bMesh);
 
   // ---------- labels ----------
-  const labelData = [
-    { name: 'منيا القمح', sub: 'Minya El Qamh', x: world.centers.mq[0], z: world.centers.mq[1] },
-    { name: 'الزقازيق', sub: 'Zagazig', x: world.centers.zag[0], z: world.centers.zag[1] }
-  ];
   const labelHost = $('#labels');
-  const labelEls = labelData.map(d => {
+  const labels = [];
+  function addLabel(x, z, text, cls, minD, maxD, prio) {
     const el = document.createElement('div');
-    el.className = 'town';
-    el.innerHTML = d.name + '<small>' + d.sub + '</small>';
+    el.className = 'lbl ' + cls;
+    el.textContent = text;
     labelHost.appendChild(el);
-    return el;
-  });
+    labels.push({ x, z, el, minD, maxD, prio });
+  }
+  addLabel(world.centers.mq[0], world.centers.mq[1], 'منيا القمح', 'town', 0, 34000, 0);
+  addLabel(world.centers.zag[0], world.centers.zag[1], 'الزقازيق', 'town', 0, 34000, 0);
+  for (const [x, z, name, kind] of (world.pl || [])) {
+    const cls = kind === 3 ? 'stadium' : kind === 4 ? 'station' : 'poi';
+    addLabel(x, z, name, cls, 0, 16000, 1);
+  }
+  const townNames = new Set(['منيا القمح', 'الزقازيق']);
+  for (const [x, z, name, cls] of (world.rl || [])) {
+    if (townNames.has(name)) continue;
+    const minD = cls === 0 || cls === 1 ? 0 : 0;
+    const maxD = cls <= 1 ? 9000 : (cls === 2 ? 6000 : 0);
+    addLabel(x, z, name, 'road', minD, maxD, 2);
+  }
   const labelVec = new THREE.Vector3();
+  const placed = new Set();
 
   // ---------- camera views ----------
   const views = { all: null, mq: null, zag: null };
@@ -459,18 +481,31 @@ function main({ terrain, world }) {
     controls.update();
 
     // labels
-    for (let i = 0; i < labelData.length; i++) {
-      const d = labelData[i];
-      labelVec.set(d.x, hAt(d.x, d.z) * EX, d.z);
+    placed.clear();
+    const W2 = window.innerWidth, H2 = window.innerHeight;
+    const ordered = labels.slice().sort((a, b) => a.prio - b.prio);
+    for (const L of ordered) {
+      labelVec.set(L.x, hAt(L.x, L.z) * EX + 4, L.z);
       const dist = camera.position.distanceTo(labelVec);
       labelVec.project(camera);
-      const el = labelEls[i];
-      const visible = labelVec.z < 1 && dist < 34000;
-      el.style.display = visible ? 'block' : 'none';
-      if (visible) {
-        el.style.left = ((labelVec.x * 0.5 + 0.5) * window.innerWidth) + 'px';
-        el.style.top = ((-labelVec.y * 0.5 + 0.5) * window.innerHeight) + 'px';
-        el.style.opacity = String(Math.max(0.25, 1 - dist / 34000));
+      let show = labelVec.z < 1 && dist >= L.minD && dist <= L.maxD;
+      let sx = 0, sy = 0;
+      if (show) {
+        sx = (labelVec.x * 0.5 + 0.5) * W2;
+        sy = (-labelVec.y * 0.5 + 0.5) * H2;
+        const pad = L.prio ? 95 : 70;
+        if (sx < pad || sx > W2 - pad || sy < 118 || sy > H2 - 118) show = false;
+      }
+      if (show) {
+        const key = Math.round(sx / (L.prio ? 130 : 90)) + ':' + Math.round(sy / (L.prio ? 44 : 34));
+        if (placed.has(key)) show = false; else placed.add(key);
+      }
+      L.el.style.display = show ? 'block' : 'none';
+      if (show) {
+        L.el.style.left = sx + 'px';
+        L.el.style.top = sy + 'px';
+        const fade = L.maxD > 20000 ? Math.max(0.35, 1 - dist / L.maxD) : Math.max(0.55, 1 - dist / L.maxD * 0.7);
+        L.el.style.opacity = String(fade);
       }
     }
     renderer.render(scene, camera);
