@@ -78,6 +78,33 @@
     button{font-size:12.5px;padding:9px 11px}
     #dock{gap:6px}
   }
+
+  #note .cr{display:block}
+  #note bdi{unicode-bidi:isolate;font-family:"Segoe UI",Arial,sans-serif;font-size:10px;letter-spacing:0}
+
+  /* ---------- street mode ---------- */
+  body.street #note,body.street #labels{display:none}
+  body.street #hud{display:none}
+  body.street #dock .mapbtn{display:none}
+  #sname{position:fixed;top:calc(12px + env(safe-area-inset-top));right:12px;left:12px;margin:0 auto;
+        max-width:min(78vw,420px);text-align:center;background:rgba(15,23,32,.84);color:#fff;
+        padding:8px 12px;border-radius:11px;font-size:13px;font-weight:700;display:none;
+        border:1px solid rgba(255,255,255,.16);box-shadow:0 6px 18px rgba(0,0,0,.28)}
+  #shint{position:fixed;top:calc(52px + env(safe-area-inset-top));right:12px;left:12px;margin:0 auto;
+        max-width:min(78vw,420px);text-align:center;color:#e8eef2;font-size:11px;opacity:.85;
+        text-shadow:0 1px 3px rgba(0,0,0,.6);display:none}
+  body.street #sname,body.street #shint{display:block}
+  #joy{position:fixed;bottom:calc(20px + env(safe-area-inset-bottom));right:18px;width:118px;height:118px;
+       border-radius:50%;background:rgba(255,255,255,.16);border:1.5px solid rgba(255,255,255,.45);
+       display:none;touch-action:none;backdrop-filter:blur(3px)}
+  body.street #joy{display:block}
+  #joy i{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;
+        background:rgba(255,255,255,.82);box-shadow:0 3px 10px rgba(0,0,0,.3)}
+  #sExit{position:fixed;bottom:calc(24px + env(safe-area-inset-bottom));left:18px;display:none;
+        background:rgba(15,23,32,.86);color:#fff;border-color:rgba(255,255,255,.2);font-size:13px}
+  body.street #sExit{display:block}
+  body.street #bWalk{display:none}
+  body.street #dock{background:transparent;box-shadow:none}
 </style>
 </head>
 <body>
@@ -99,17 +126,24 @@
 <div id="labels"></div>
 
 <div id="note">
-  المصادر: خرائط ومباني وطرق من <span dir="ltr">OpenStreetMap</span>، ومباني إضافية من
-  <span dir="ltr">Microsoft Global Building Footprints</span>، وارتفاعات <span dir="ltr">SRTM</span>،
-  وغطاء الأرض من <span dir="ltr">ESA WorldCover 2021</span>. الارتفاع مكبَّر ٢.٢ مرة.
+  <div class="cr"><span>الخرائط والمباني والطرق:</span> <bdi dir="ltr">OpenStreetMap (ODbL)</bdi></div>
+  <div class="cr"><span>مباني إضافية:</span> <bdi dir="ltr">Microsoft Global Building Footprints (ODbL)</bdi></div>
+  <div class="cr"><span>الارتفاعات:</span> <bdi dir="ltr">SRTM</bdi> <span>· غطاء الأرض:</span> <bdi dir="ltr">ESA WorldCover 2021 (CC BY 4.0)</bdi></div>
+  <div class="cr"><span>الارتفاع مكبَّر ٢.٢ مرة · أسماء الشوارع كما هي في</span> <bdi dir="ltr">OSM</bdi></div>
 </div>
 
 <div id="dock">
-  <button id="bAll" class="on">نظرة عامة</button>
-  <button id="bMq">منيا القمح</button>
-  <button id="bZag">الزقازيق</button>
-  <button id="bBld" class="ghost on">المباني</button>
+  <button id="bAll" class="on mapbtn">نظرة عامة</button>
+  <button id="bMq" class="mapbtn">منيا القمح</button>
+  <button id="bZag" class="mapbtn">الزقازيق</button>
+  <button id="bBld" class="ghost on mapbtn">المباني</button>
+  <button id="bWalk" class="ghost">تجوّل في الشارع</button>
 </div>
+
+<div id="sname">شارع</div>
+<div id="shint">اسحب بإصبعك للنظر · حرّك المقبض للمشي · أو استخدم الأسهم</div>
+<div id="joy"><i></i></div>
+<button id="sExit">رجوع للخريطة</button>
 
 <div id="err"></div>
 
@@ -485,6 +519,498 @@ function main({ terrain, world }) {
     e.currentTarget.classList.toggle('on', bMesh.visible);
   };
 
+  // ================= street view (central Zagazig, ~1 km²) =================
+  const street = { on:false, data:null, group:null, pos:new THREE.Vector3(), yaw:0, pitch:0,
+                   keys:{}, joy:{x:0,y:0}, boxes:null, grid:null, cell:24, roads:null, bob:0 };
+
+  function canvasTex(w, h, draw) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    draw(c.getContext('2d'), w, h);
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+
+  const FACADES = [
+    ['#e9e3d6', '#2b3a46'], ['#ded5c4', '#243441'],
+    ['#eee8dc', '#33414c'], ['#d6cdbb', '#22303c'], ['#e4dccd', '#2e3d49']
+  ].map(([wall, win]) => canvasTex(128, 128, (x) => {
+    x.fillStyle = wall; x.fillRect(0, 0, 128, 128);
+    x.fillStyle = 'rgba(0,0,0,.05)'; x.fillRect(0, 0, 128, 4);
+    const wx = 36, wy = 22, ww = 56, wh = 64;
+    x.fillStyle = win; x.fillRect(wx, wy, ww, wh);
+    const gr = x.createLinearGradient(0, wy, 0, wy + wh);
+    gr.addColorStop(0, 'rgba(196,220,236,.55)');
+    gr.addColorStop(.45, 'rgba(196,220,236,.06)');
+    gr.addColorStop(1, 'rgba(0,0,0,.14)');
+    x.fillStyle = gr; x.fillRect(wx, wy, ww, wh);
+    x.fillStyle = 'rgba(0,0,0,.30)'; x.fillRect(wx + ww / 2 - 1, wy, 2, wh);
+    x.strokeStyle = 'rgba(45,45,45,.45)'; x.lineWidth = 2; x.strokeRect(wx, wy, ww, wh);
+    x.fillStyle = 'rgba(0,0,0,.15)'; x.fillRect(wx - 5, wy + wh + 1, ww + 10, 4);
+  }));
+
+  const PAVE = canvasTex(128, 128, (x) => {
+    x.fillStyle = '#b6b1a5'; x.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 1400; i++) {
+      x.fillStyle = 'rgba(0,0,0,' + (Math.random() * 0.06).toFixed(3) + ')';
+      x.fillRect(Math.random() * 128, Math.random() * 128, 2, 2);
+    }
+    x.strokeStyle = 'rgba(0,0,0,.07)'; x.lineWidth = 1;
+    for (let i = 0; i <= 128; i += 32) {
+      x.beginPath(); x.moveTo(i, 0); x.lineTo(i, 128); x.stroke();
+      x.beginPath(); x.moveTo(0, i); x.lineTo(128, i); x.stroke();
+    }
+  });
+  PAVE.repeat.set(200, 200);
+
+  function ribbon(acc, flat, hw, y) {
+    for (let s = 0; s < flat.length - 2; s += 2) {
+      const x1 = flat[s], z1 = flat[s + 1], x2 = flat[s + 2], z2 = flat[s + 3];
+      const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
+      if (len < 0.4) continue;
+      const px = (-dz / len) * hw, pz = (dx / len) * hw, base = acc.n;
+      acc.v.push(x1 + px, y, z1 + pz, x1 - px, y, z1 - pz, x2 - px, y, z2 - pz, x2 + px, y, z2 + pz);
+      acc.i.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      acc.n += 4;
+    }
+  }
+
+  function dashes(acc, flat, y, w, dash, gap) {
+    for (let s = 0; s < flat.length - 2; s += 2) {
+      const x1 = flat[s], z1 = flat[s + 1], x2 = flat[s + 2], z2 = flat[s + 3];
+      const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
+      if (len < 0.4) continue;
+      const ux = dx / len, uz = dz / len, px = -uz * w / 2, pz = ux * w / 2;
+      for (let t = 0; t + dash < len; t += dash + gap) {
+        const ax = x1 + ux * t, az = z1 + uz * t, bx = x1 + ux * (t + dash), bz = z1 + uz * (t + dash);
+        const base = acc.n;
+        acc.v.push(ax + px, y, az + pz, ax - px, y, az - pz, bx - px, y, bz - pz, bx + px, y, bz + pz);
+        acc.i.push(base, base + 1, base + 2, base, base + 2, base + 3);
+        acc.n += 4;
+      }
+    }
+  }
+
+  function accMesh(acc, mat) {
+    if (!acc.n) return null;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(acc.v, 3));
+    g.setIndex(acc.i);
+    g.computeVertexNormals();
+    return new THREE.Mesh(g, mat);
+  }
+
+  function buildStreet(d) {
+    const grp = new THREE.Group();
+    const cx = d.c, cz = d.cz;
+
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400),
+      new THREE.MeshLambertMaterial({ map: PAVE }));
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.set(cx, 0, cz);
+    grp.add(ground);
+
+    // green areas
+    const green = { v: [], i: [], n: 0 };
+    for (const flat of (d.g || [])) {
+      const p2 = [];
+      for (let i = 0; i < flat.length; i += 2) p2.push(new THREE.Vector2(flat[i], flat[i + 1]));
+      let tris = [];
+      try { tris = THREE.ShapeUtils.triangulateShape(p2, []); } catch (e) { tris = []; }
+      tris = tris.filter(t => t && isFinite(t.x) && isFinite(t.y));
+      if (tris.length < 3) continue;
+      const base = green.n;
+      for (const t of tris) green.v.push(t.x, 0.08, t.y);
+      for (let i = 0; i < tris.length; i += 3) green.i.push(base + i, base + i + 1, base + i + 2);
+      green.n += tris.length;
+    }
+    const gm = accMesh(green, new THREE.MeshLambertMaterial({ color: '#6f8f57', side: THREE.DoubleSide }));
+    if (gm) grp.add(gm);
+
+    // roads: pavements under, asphalt over, markings on top
+    const side = { v: [], i: [], n: 0 }, asp = { v: [], i: [], n: 0 }, mark = { v: [], i: [], n: 0 };
+    const lampM = [], poleM = [], treeP = [], carM = [];
+    let seg = 0;
+    for (const [cls, w, name, flat] of d.r) {
+      const yj = (seg++ % 9) * 0.003;
+      if (cls >= 8) {                      // footways: narrow, no asphalt
+        ribbon(side, flat, w / 2, 0.10 + yj);
+        continue;
+      }
+      ribbon(side, flat, w / 2 + 2.3, 0.09 + yj);
+      ribbon(asp, flat, w / 2, 0.16 + yj);
+      if (cls <= 3) {
+        dashes(mark, flat, 0.19 + yj, 0.16, 3.2, 4.2);
+        if (w >= 10) {
+          for (const sgn of [-1, 1]) {
+            const off = sgn * w / 2 - sgn * 0.55;
+            const edge = [];
+            for (let s = 0; s < flat.length - 2; s += 2) {
+              const x1 = flat[s], z1 = flat[s + 1], x2 = flat[s + 2], z2 = flat[s + 3];
+              const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
+              if (len < 0.4) continue;
+              const nx = -dz / len, nz = dx / len;
+              edge.push(x1 + nx * off, z1 + nz * off, x2 + nx * off, z2 + nz * off);
+            }
+            if (edge.length >= 4) dashes(mark, edge, 0.19 + yj, 0.14, 400, 0);
+          }
+        }
+      }
+      // street lamps + utility poles along real roads
+      let dist = 0, nextLamp = 10, nextPole = 18, nextCar = 16, sgn = 1;
+      for (let s = 0; s < flat.length - 2; s += 2) {
+        const x1 = flat[s], z1 = flat[s + 1], x2 = flat[s + 2], z2 = flat[s + 3];
+        const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
+        if (len < 0.4) continue;
+        const ux = dx / len, uz = dz / len, nx = -uz, nz = ux;
+        while (nextLamp <= dist + len) {
+          const t = nextLamp - dist, off = w / 2 + 1.0;
+          const ax = x1 + ux * t + nx * off * sgn, az = z1 + uz * t + nz * off * sgn;
+          lampM.push([ax, az, Math.atan2(nz * sgn, -nx * sgn)]);
+          sgn = -sgn; nextLamp += 27;
+        }
+        while (nextPole <= dist + len) {
+          const t = nextPole - dist, off = w / 2 + 0.7;
+          const ax = x1 + ux * t + nx * off, az = z1 + uz * t + nz * off;
+          poleM.push([ax, az, Math.atan2(uz, ux)]);
+          nextPole += 38;
+        }
+        // parked cars at the kerb
+        while (nextCar <= dist + len) {
+          const t = nextCar - dist, off = w / 2 - 1.35;
+          if (((carM.length * 7 + cls) % 4) !== 0) {
+            const sgn2 = (carM.length % 2) ? 1 : -1;
+            carM.push([x1 + ux * t + nx * off * sgn2, z1 + uz * t + nz * off * sgn2,
+                       Math.atan2(ux, uz), (carM.length * 3 + cls) % 7]);
+          }
+          nextCar += 11;
+        }
+        dist += len;
+      }
+      if (cls <= 3) {
+        let t2 = 0;
+        for (let s = 0; s < flat.length - 2; s += 2) {
+          const x1 = flat[s], z1 = flat[s + 1], x2 = flat[s + 2], z2 = flat[s + 3];
+          const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
+          if (len < 0.4) continue;
+          for (let t = 6; t < len; t += 34) {
+            const ux = dx / len, uz = dz / len, nx = -uz, nz = ux;
+            const off = w / 2 + 1.5;
+            treeP.push([x1 + ux * t + nx * off, z1 + uz * t + nz * off, 0.9 + ((t2++ % 5) * 0.08)]);
+          }
+        }
+      }
+    }
+    const sideM = accMesh(side, new THREE.MeshLambertMaterial({ color: '#b3aea3', side: THREE.DoubleSide }));
+    if (sideM) grp.add(sideM);
+    const aspM = accMesh(asp, new THREE.MeshLambertMaterial({ color: '#4b4f52', side: THREE.DoubleSide }));
+    if (aspM) grp.add(aspM);
+    const markM = accMesh(mark, new THREE.MeshLambertMaterial({ color: '#e9e6d8', side: THREE.DoubleSide }));
+    if (markM) grp.add(markM);
+
+    // buildings: real footprints, extruded, with window facades
+    const buckets = FACADES.map(() => ({ v: [], uv: [], nr: [], i: [], n: 0 }));
+    const roof = { v: [], c: [], i: [], n: 0 };
+    const boxes = [];
+    const CELL = 24, grid = new Map();
+    const key = (i, j) => i + ':' + j;
+    const rc = new THREE.Color();
+    for (const [h, flat] of d.b) {
+      const pts = [];
+      for (let i = 0; i < flat.length; i += 2) pts.push([flat[i], flat[i + 1]]);
+      if (pts.length < 3) continue;
+      const bi = Math.abs((Math.round(pts[0][0] * 3) + Math.round(pts[0][1] * 7))) % FACADES.length;
+      const B = buckets[bi];
+      let u = 0;
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i], b = pts[(i + 1) % pts.length];
+        const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz);
+        if (len < 0.3) continue;
+        const nx = dz / len, nz = -dx / len;
+        const u1 = u / 3.2, u2 = (u + len) / 3.2, v = h / 3.2;
+        const base = B.n;
+        B.v.push(a[0], 0, a[1], b[0], 0, b[1], b[0], h, b[1], a[0], h, a[1]);
+        B.uv.push(u1, 0, u2, 0, u2, v, u1, v);
+        for (let k = 0; k < 4; k++) B.nr.push(nx, 0, nz);
+        B.i.push(base, base + 1, base + 2, base, base + 2, base + 3);
+        B.n += 4; u += len;
+      }
+      // roof
+      const p2 = pts.map(p => new THREE.Vector2(p[0], p[1]));
+      let tris = [];
+      try { tris = THREE.ShapeUtils.triangulateShape(p2, []); } catch (e) { tris = []; }
+      tris = tris.filter(t => t && isFinite(t.x) && isFinite(t.y));
+      if (tris.length >= 3) {
+        const base = roof.n;
+        const tone = 0.42 + Math.min(0.22, h / 90);
+        for (const t of tris) {
+          roof.v.push(t.x, h + 0.02, t.y);
+          rc.setRGB(tone * 0.95, tone * 0.92, tone * 0.88);
+          roof.c.push(rc.r, rc.g, rc.b);
+        }
+        for (let i = 0; i < tris.length; i += 3) roof.i.push(base + i, base + i + 1, base + i + 2);
+        roof.n += tris.length;
+      }
+      // collision box
+      let mnx = 1e9, mxx = -1e9, mnz = 1e9, mxz = -1e9;
+      for (const p of pts) { if (p[0] < mnx) mnx = p[0]; if (p[0] > mxx) mxx = p[0]; if (p[1] < mnz) mnz = p[1]; if (p[1] > mxz) mxz = p[1]; }
+      const box = { mnx, mxx, mnz, mxz };
+      boxes.push(box);
+      for (let i = Math.floor(mnx / CELL); i <= Math.floor(mxx / CELL); i++)
+        for (let j = Math.floor(mnz / CELL); j <= Math.floor(mxz / CELL); j++) {
+          const k = key(i, j);
+          if (!grid.has(k)) grid.set(k, []);
+          grid.get(k).push(box);
+        }
+    }
+    buckets.forEach((B, i) => {
+      if (!B.n) return;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(B.v, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(B.uv, 2));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(B.nr, 3));
+      g.setIndex(B.i);
+      grp.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: FACADES[i], side: THREE.DoubleSide })));
+    });
+    if (roof.n) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(roof.v, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(roof.c, 3));
+      g.setIndex(roof.i);
+      g.computeVertexNormals();
+      grp.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+    }
+    street.boxes = boxes; street.grid = grid;
+
+    // street lamps
+    function instances(list, parts) {
+      if (!list.length) return;
+      const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), vv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+      for (const part of parts) {
+        const im = new THREE.InstancedMesh(part.geo, part.mat, list.length);
+        list.forEach(([x, z, rot], i) => {
+          qq.setFromAxisAngle(up, rot);
+          vv.set(x, 0, z);
+          m4.compose(vv, qq, new THREE.Vector3(1, 1, 1));
+          im.setMatrixAt(i, m4);
+        });
+        im.instanceMatrix.needsUpdate = true;
+        grp.add(im);
+      }
+    }
+    const metal = new THREE.MeshLambertMaterial({ color: '#5a6168' });
+    const lampGeo = new THREE.CylinderGeometry(0.07, 0.1, 7, 6); lampGeo.translate(0, 3.5, 0);
+    const armGeo = new THREE.BoxGeometry(1.5, 0.09, 0.09); armGeo.translate(0.72, 6.95, 0);
+    const headGeo = new THREE.BoxGeometry(0.6, 0.16, 0.26); headGeo.translate(1.45, 6.85, 0);
+    instances(lampM, [
+      { geo: lampGeo, mat: metal }, { geo: armGeo, mat: metal },
+      { geo: headGeo, mat: new THREE.MeshLambertMaterial({ color: '#fff3cf', emissive: new THREE.Color('#ffdf9a'), emissiveIntensity: 0.55 }) }
+    ]);
+    const poleGeo = new THREE.CylinderGeometry(0.11, 0.14, 9, 6); poleGeo.translate(0, 4.5, 0);
+    const barGeo = new THREE.BoxGeometry(1.8, 0.1, 0.1); barGeo.translate(0, 8.2, 0);
+    instances(poleM, [{ geo: poleGeo, mat: new THREE.MeshLambertMaterial({ color: '#6b6257' }) },
+                      { geo: barGeo, mat: metal }]);
+
+    // trees
+    const allTrees = (d.t || []).concat(treeP);
+    if (allTrees.length) {
+      const trunk = new THREE.CylinderGeometry(0.16, 0.22, 2.6, 6); trunk.translate(0, 1.3, 0);
+      const leaf = new THREE.IcosahedronGeometry(1.9, 1);
+      const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+      const it = new THREE.InstancedMesh(trunk, new THREE.MeshLambertMaterial({ color: '#6b5138' }), allTrees.length);
+      const il = new THREE.InstancedMesh(leaf, new THREE.MeshLambertMaterial({ color: '#4c7a3f', flatShading: true }), allTrees.length);
+      allTrees.forEach(([x, z, s], i) => {
+        qq.setFromAxisAngle(up, (i * 1.7) % 6.28);
+        m4.compose(new THREE.Vector3(x, 0, z), qq, new THREE.Vector3(s, s, s));
+        it.setMatrixAt(i, m4);
+        m4.compose(new THREE.Vector3(x, 3.0 * s, z), qq, new THREE.Vector3(s, s * 0.9, s));
+        il.setMatrixAt(i, m4);
+      });
+      it.instanceMatrix.needsUpdate = true; il.instanceMatrix.needsUpdate = true;
+      grp.add(it); grp.add(il);
+    }
+    // parked cars
+    if (carM.length) {
+      const CAR_COL = ['#cfd3d6', '#2f3a44', '#8d1f1f', '#e6e2d8', '#3d5a75', '#4a4a4a', '#9a9c8f'];
+      const bodyG = new THREE.BoxGeometry(1.78, 1.02, 4.25); bodyG.translate(0, 0.62, 0);
+      const cabG = new THREE.BoxGeometry(1.6, 0.68, 2.2); cabG.translate(0, 1.42, -0.12);
+      const wheelG = new THREE.CylinderGeometry(0.32, 0.32, 0.22, 8); wheelG.rotateZ(Math.PI / 2);
+      const bodies = new THREE.InstancedMesh(bodyG, new THREE.MeshLambertMaterial({ color: '#ffffff' }), carM.length);
+      const cabs = new THREE.InstancedMesh(cabG, new THREE.MeshLambertMaterial({ color: '#20303c' }), carM.length);
+      const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), up2 = new THREE.Vector3(0, 1, 0), cc = new THREE.Color();
+      carM.forEach(([x, z, rot, ci], i) => {
+        qq.setFromAxisAngle(up2, rot);
+        m4.compose(new THREE.Vector3(x, 0, z), qq, new THREE.Vector3(1, 1, 1));
+        bodies.setMatrixAt(i, m4); cabs.setMatrixAt(i, m4);
+        cc.set(CAR_COL[ci % CAR_COL.length]);
+        bodies.setColorAt(i, cc);
+      });
+      bodies.instanceMatrix.needsUpdate = true; cabs.instanceMatrix.needsUpdate = true;
+      if (bodies.instanceColor) bodies.instanceColor.needsUpdate = true;
+      grp.add(bodies); grp.add(cabs);
+    }
+    street.roads = d.r;
+    return grp;
+  }
+
+  function hits(x, z) {
+    const CELL = street.cell;
+    const i = Math.floor(x / CELL), j = Math.floor(z / CELL);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      const arr = street.grid.get((i + a) + ':' + (j + b));
+      if (!arr) continue;
+      for (const bx of arr) {
+        if (x > bx.mnx - 0.4 && x < bx.mxx + 0.4 && z > bx.mnz - 0.4 && z < bx.mxz + 0.4) return true;
+      }
+    }
+    return false;
+  }
+
+  let snameT = 0;
+  function streetName() {
+    const p = street.pos;
+    let best = null, bd = 1e9;
+    for (const [cls, w, name, flat] of (street.roads || [])) {
+      if (!name || cls > 5) continue;
+      for (let s = 0; s < flat.length - 2; s += 2) {
+        const x1 = flat[s], z1 = flat[s + 1], x2 = flat[s + 2], z2 = flat[s + 3];
+        const dx = x2 - x1, dz = z2 - z1, L2 = dx * dx + dz * dz;
+        if (L2 < 1) continue;
+        let t = ((p.x - x1) * dx + (p.z - z1) * dz) / L2;
+        t = Math.max(0, Math.min(1, t));
+        const d = Math.hypot(p.x - (x1 + dx * t), p.z - (z1 + dz * t));
+        if (d < bd) { bd = d; best = name; }
+      }
+    }
+    const el = $('#sname');
+    if (bd < 14 && best) el.textContent = best;
+    else el.textContent = 'بين المباني';
+  }
+
+  function streetFrame(dt) {
+    const k = street.keys;
+    let fx = 0, fz = 0;
+    if (k['w'] || k['arrowup']) fz += 1;
+    if (k['s'] || k['arrowdown']) fz -= 1;
+    if (k['a'] || k['arrowleft']) fx -= 1;
+    if (k['d'] || k['arrowright']) fx += 1;
+    fx += street.joy.x; fz += street.joy.y;
+    const m = Math.hypot(fx, fz);
+    if (m > 1) { fx /= m; fz /= m; }
+    const sp = (k['shift'] ? 13 : 5.0) * (dt / 1000);
+    const sy = Math.sin(street.yaw), cy = Math.cos(street.yaw);
+    const dx = (-sy * fz + cy * fx) * sp;
+    const dz = (-cy * fz - sy * fx) * sp;
+    const p = street.pos;
+    if (!hits(p.x + dx, p.z)) p.x += dx;
+    if (!hits(p.x, p.z + dz)) p.z += dz;
+    street.bob += m > 0.05 ? dt * 0.009 : 0;
+    camera.position.set(p.x, 1.68 + Math.sin(street.bob) * 0.035 * Math.min(1, m), p.z);
+    camera.rotation.set(0, 0, 0);
+    camera.rotateY(street.yaw);
+    camera.rotateX(street.pitch);
+    snameT += dt;
+    if (snameT > 220) { snameT = 0; streetName(); }
+  }
+
+  async function enterStreet() {
+    if (street.on) return;
+    if (!street.data) {
+      const btn = $('#bWalk');
+      btn.textContent = 'بنحمّل الشارع…';
+      try {
+        street.data = await fetch('./street.json').then(r => r.json());
+      } catch (e) {
+        fail('تعذر تحميل الشارع: ' + e.message);
+        btn.textContent = 'تجوّل في الشارع';
+        return;
+      }
+      street.group = buildStreet(street.data);
+      scene.add(street.group);
+      btn.textContent = 'تجوّل في الشارع';
+    }
+    street.on = true;
+    document.body.classList.add('street');
+    [terrainMesh, waterGroup, luGroup, canalGroup, roadGroup, bMesh].forEach(o => { if (o) o.visible = false; });
+    street.group.visible = true;
+    controls.enabled = false;
+    camera.near = 0.25; camera.far = 2400; camera.updateProjectionMatrix();
+    scene.fog = new THREE.Fog(0xc9d8e4, 80, 950);
+    if (!street.sky) street.sky = canvasTex(4, 256, (x) => {
+      const gr = x.createLinearGradient(0, 0, 0, 256);
+      gr.addColorStop(0, '#6fa8d8'); gr.addColorStop(.55, '#a8c8e0'); gr.addColorStop(1, '#e2ecf3');
+      x.fillStyle = gr; x.fillRect(0, 0, 4, 256);
+    });
+    scene.background = street.sky;
+    const st = street.data.start;
+    street.pos.set(st.p[0], 0, st.p[1]);
+    street.yaw = Math.atan2(-st.dir[0], -st.dir[1]);
+    street.pitch = 0;
+    streetName();
+  }
+
+  function exitStreet() {
+    if (!street.on) return;
+    street.on = false;
+    document.body.classList.remove('street');
+    [terrainMesh, waterGroup, luGroup, canalGroup, roadGroup, bMesh].forEach(o => { if (o) o.visible = true; });
+    if (street.group) street.group.visible = false;
+    controls.enabled = true;
+    camera.near = 40; camera.far = 140000; camera.updateProjectionMatrix();
+    scene.fog = new THREE.Fog(sky, 42000, 120000);
+    scene.background = sky;
+    setView('zag');
+  }
+
+  $('#bWalk').onclick = enterStreet;
+  $('#sExit').onclick = exitStreet;
+
+  // look controls (canvas drag)
+  let look = null;
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!street.on) return;
+    look = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!street.on || !look || e.pointerId !== look.id) return;
+    street.yaw -= (e.clientX - look.x) * 0.0035;
+    street.pitch -= (e.clientY - look.y) * 0.0030;
+    street.pitch = Math.max(-1.15, Math.min(1.05, street.pitch));
+    look.x = e.clientX; look.y = e.clientY;
+  });
+  const endLook = (e) => { if (look && e.pointerId === look.id) look = null; };
+  canvas.addEventListener('pointerup', endLook);
+  canvas.addEventListener('pointercancel', endLook);
+
+  // joystick
+  const joyEl = $('#joy'), knob = joyEl.querySelector('i');
+  let joyId = null;
+  function joyMove(e) {
+    const r = joyEl.getBoundingClientRect();
+    const cx2 = r.left + r.width / 2, cy2 = r.top + r.height / 2;
+    let dx = (e.clientX - cx2) / (r.width / 2), dy = (e.clientY - cy2) / (r.height / 2);
+    const m = Math.hypot(dx, dy);
+    if (m > 1) { dx /= m; dy /= m; }
+    street.joy.x = dx; street.joy.y = -dy;
+    knob.style.transform = 'translate(' + (dx * 34) + 'px,' + (dy * 34) + 'px)';
+  }
+  joyEl.addEventListener('pointerdown', (e) => { joyId = e.pointerId; joyEl.setPointerCapture(e.pointerId); joyMove(e); e.stopPropagation(); });
+  joyEl.addEventListener('pointermove', (e) => { if (e.pointerId === joyId) joyMove(e); });
+  const joyEnd = (e) => { if (e.pointerId === joyId) { joyId = null; street.joy.x = street.joy.y = 0; knob.style.transform = ''; } };
+  joyEl.addEventListener('pointerup', joyEnd);
+  joyEl.addEventListener('pointercancel', joyEnd);
+
+  // keyboard
+  window.addEventListener('keydown', (e) => {
+    const k = e.key.toLowerCase();
+    street.keys[k] = true;
+    if (street.on && ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
+    if (street.on && k === 'escape') exitStreet();
+  });
+  window.addEventListener('keyup', (e) => { street.keys[e.key.toLowerCase()] = false; });
+
   // ---------- start ----------
   const startV = views.all;
   camera.position.copy(camPos(startV));
@@ -503,6 +1029,7 @@ function main({ terrain, world }) {
       controls.target.lerpVectors(flying.t0, flying.t1, e);
       if (k >= 1) flying = null;
     }
+    if (street.on) { streetFrame(dt); renderer.render(scene, camera); requestAnimationFrame(frame); return; }
     controls.update();
 
     // labels
@@ -541,6 +1068,7 @@ function main({ terrain, world }) {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight, false);
+    if (street.on) return;
     const wasAll = !flying && camera.position.distanceTo(controls.target) > 12000;
     buildViews();
     if (wasAll) setView('all');
@@ -559,7 +1087,7 @@ function main({ terrain, world }) {
     setActive(name === 'all' ? 'bAll' : name === 'mq' ? 'bMq' : 'bZag');
   }
   window.__map = {
-    flyTo, setView,
+    flyTo, setView, enterStreet, exitStreet, street,
     scene, camera, controls, renderer,
     stats: { buildings: bCount, roads: world.r.length, water: world.w.length, nx, ny }
   };
