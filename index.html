@@ -1,0 +1,520 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0f1720">
+<title>خريطة الشرقية 3D — منيا القمح والزقازيق</title>
+<link rel="icon" href="data:,">
+<style>
+  :root{
+    --ink:#0f1720; --paper:#f6f8f9; --muted:#5b6b78; --line:rgba(15,23,32,.12);
+    --accent:#1f6f8b; --accent2:#c2703d;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;overflow:hidden;background:#9fb8cc;
+    font-family:"Segoe UI",Tahoma,"Noto Naskh Arabic",Arial,sans-serif;color:var(--ink);
+    -webkit-tap-highlight-color:transparent;}
+  canvas{display:block;width:100%;height:100%;touch-action:none;outline:none}
+
+  #hud{position:fixed;top:0;right:0;left:0;padding:14px 16px 0;pointer-events:none;
+       display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+  .card{background:rgba(255,255,255,.92);backdrop-filter:blur(6px);border:1px solid var(--line);
+        border-radius:14px;box-shadow:0 6px 20px rgba(9,20,30,.16)}
+  #title{padding:10px 14px;max-width:min(70vw,420px)}
+  #title h1{margin:0;font-size:16px;font-weight:700;letter-spacing:.2px}
+  #title p{margin:3px 0 0;font-size:12px;color:var(--muted);line-height:1.45}
+  #badge{padding:8px 12px;font-size:11.5px;color:var(--muted);line-height:1.6;text-align:left;direction:ltr}
+  #badge b{color:var(--ink);font-weight:600}
+
+  #dock{position:fixed;bottom:calc(14px + env(safe-area-inset-bottom));left:0;right:0;
+        display:flex;justify-content:center;gap:8px;padding:0 12px;flex-wrap:wrap}
+  button{font:inherit;font-size:13.5px;padding:11px 16px;border-radius:12px;border:1px solid var(--line);
+         background:rgba(255,255,255,.94);color:var(--ink);cursor:pointer;
+         box-shadow:0 6px 18px rgba(9,20,30,.18);transition:transform .12s ease,background .12s ease}
+  button:active{transform:translateY(1px)}
+  button.on{background:var(--accent);color:#fff;border-color:transparent}
+  button.ghost{background:rgba(255,255,255,.86);color:var(--ink)}
+  button.ghost.on{background:var(--accent2);color:#fff}
+
+  #labels{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+  .town{position:absolute;transform:translate(-50%,-100%);white-space:nowrap;
+        background:rgba(15,23,32,.82);color:#fff;font-size:12.5px;padding:5px 9px;border-radius:8px;
+        border:1px solid rgba(255,255,255,.18);box-shadow:0 4px 14px rgba(0,0,0,.25)}
+  .town:after{content:"";position:absolute;left:50%;top:100%;width:1px;height:12px;background:rgba(15,23,32,.5)}
+  .town small{opacity:.7;font-size:10.5px;margin-inline-start:5px}
+
+  #note{position:fixed;bottom:calc(62px + env(safe-area-inset-bottom));left:12px;max-width:min(52vw,360px);
+        font-size:10.5px;line-height:1.5;color:#20303c;background:rgba(255,255,255,.8);
+        border:1px solid var(--line);border-radius:10px;padding:6px 9px}
+  #note a{color:var(--accent);text-decoration:none}
+
+  #loading{position:fixed;inset:0;display:grid;place-items:center;background:#0f1720;color:#e8eef2;
+           z-index:20;transition:opacity .5s ease}
+  #loading .box{text-align:center;font-size:14px}
+  #loading .bar{width:180px;height:3px;background:rgba(255,255,255,.18);border-radius:3px;margin:14px auto 0;overflow:hidden}
+  #loading .bar i{display:block;height:100%;width:0;background:#6fc2d6;transition:width .25s ease}
+  #err{display:none;position:fixed;inset:auto 16px 96px 16px;background:#7a1f1f;color:#fff;
+       padding:12px 14px;border-radius:12px;font-size:13px;z-index:30}
+  @media (max-width:520px){
+    #title h1{font-size:14.5px} #title p{font-size:11px}
+    #badge{display:none}
+    #note{max-width:calc(100vw - 24px);bottom:calc(74px + env(safe-area-inset-bottom));font-size:10px}
+    button{font-size:13px;padding:10px 13px}
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud">
+  <div id="title" class="card">
+    <h1>خريطة الشرقية ثلاثية الأبعاد</h1>
+    <p>منيا القمح والزقازيق — نسخة تجريبية أولى. اسحب بإصبعك للف والدوران، وقرّب باصبعين.</p>
+  </div>
+  <div id="badge" class="card">
+    <b>OSM</b> roads, buildings, water<br>
+    <b>SRTM</b> terrain (open tiles)<br>
+    <b>Demo</b> low detail
+  </div>
+</div>
+
+<div id="labels"></div>
+
+<div id="note">
+  المصادر: خرائط ومباني وطرق من OpenStreetMap (ODbL) — الارتفاعات من بيانات SRTM المفتوحة.
+  مقياس الارتفاع مكبَّر ٢.٢ مرة لتوضيح التضاريس.
+</div>
+
+<div id="dock">
+  <button id="bAll" class="on">نظرة عامة</button>
+  <button id="bMq">منيا القمح</button>
+  <button id="bZag">الزقازيق</button>
+  <button id="bBld" class="ghost on">المباني</button>
+</div>
+
+<div id="err"></div>
+
+<div id="loading"><div class="box">
+  <div>بنحمّل خريطة الشرقية…</div>
+  <div class="bar"><i id="pbar"></i></div>
+</div></div>
+
+<script type="importmap">
+{ "imports": { "three": "./three.module.min.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from './OrbitControls.js';
+
+const EX = 2.2;                 // vertical exaggeration
+const $ = (s) => document.querySelector(s);
+const fail = (m) => { const e = $('#err'); e.style.display = 'block'; e.textContent = m; };
+
+async function load() {
+  const bar = $('#pbar');
+  bar.style.width = '18%';
+  const [terrain, world] = await Promise.all([
+    fetch('./terrain.json').then(r => r.json()),
+    fetch('./world.json').then(r => r.json())
+  ]);
+  bar.style.width = '62%';
+  return { terrain, world };
+}
+
+function main({ terrain, world }) {
+  // ---------- projection ----------
+  const { lat0, lat1, lon0, lon1, nx, ny, h } = terrain;
+  const CLAT = (lat0 + lat1) / 2, CLON = (lon0 + lon1) / 2;
+  const MX = 111320 * Math.cos(CLAT * Math.PI / 180), MZ = 110540;
+  const W = (lon1 - lon0) * MX, D = (lat1 - lat0) * MZ;
+  const cellX = W / (nx - 1), cellZ = D / (ny - 1);
+  const X0 = -W / 2, Z0 = -D / 2;
+  const lat2z = (lat) => (CLAT - lat) * MZ;
+  const lon2x = (lon) => (lon - CLON) * MX;
+
+  // terrain height at world x,z (bilinear, meters, before exaggeration)
+  function hAt(x, z) {
+    const fx = (x - X0) / cellX, fz = (z - Z0) / cellZ;
+    const i = Math.max(0, Math.min(nx - 2, Math.floor(fx)));
+    const j = Math.max(0, Math.min(ny - 2, Math.floor(fz)));
+    const tx = Math.min(1, Math.max(0, fx - i)), tz = Math.min(1, Math.max(0, fz - j));
+    const a = h[j * nx + i], b = h[j * nx + i + 1], c = h[(j + 1) * nx + i], d = h[(j + 1) * nx + i + 1];
+    return (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz;
+  }
+
+  // ---------- renderer / scene ----------
+  const canvas = $('#c');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+  const scene = new THREE.Scene();
+  const sky = new THREE.Color('#a8c3d6');
+  scene.background = sky;
+  scene.fog = new THREE.Fog(sky, 42000, 120000);
+
+  const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 40, 140000);
+  const controls = new OrbitControls(camera, canvas);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.rotateSpeed = 0.55;
+  controls.zoomSpeed = 0.9;
+  controls.panSpeed = 0.7;
+  controls.minDistance = 400;
+  controls.maxDistance = 46000;
+  controls.maxPolarAngle = Math.PI * 0.495;
+  controls.screenSpacePanning = false;
+
+  // ---------- lights ----------
+  const hemi = new THREE.HemisphereLight(0xe4eef5, 0x5d6a4d, 0.85);
+  scene.add(hemi);
+  const sun = new THREE.DirectionalLight(0xfff4e2, 1.55);
+  sun.position.set(-21000, 11000, -14000);
+  scene.add(sun);
+  const fill = new THREE.DirectionalLight(0xbcd6e8, 0.35);
+  fill.position.set(12000, 8000, 14000);
+  scene.add(fill);
+
+  // ---------- terrain ----------
+  const vcount = nx * ny;
+  const pos = new Float32Array(vcount * 3);
+  const col = new Float32Array(vcount * 3);
+  let hmin = Infinity, hmax = -Infinity;
+  for (let k = 0; k < vcount; k++) { if (h[k] < hmin) hmin = h[k]; if (h[k] > hmax) hmax = h[k]; }
+  const cLow = new THREE.Color('#86996a');   // farmland
+  const cMid = new THREE.Color('#a3a97e');
+  const cHigh = new THREE.Color('#b3a582');  // sandy high ground
+  const tmpC = new THREE.Color();
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      const k = j * nx + i;
+      pos[k * 3] = X0 + i * cellX;
+      pos[k * 3 + 1] = h[k] * EX;
+      pos[k * 3 + 2] = Z0 + j * cellZ;
+      const t = (h[k] - hmin) / Math.max(1, hmax - hmin);
+      if (t < 0.5) tmpC.copy(cLow).lerp(cMid, t / 0.5);
+      else tmpC.copy(cMid).lerp(cHigh, (t - 0.5) / 0.5);
+      col[k * 3] = tmpC.r; col[k * 3 + 1] = tmpC.g; col[k * 3 + 2] = tmpC.b;
+    }
+  }
+  const idx = new Uint32Array((nx - 1) * (ny - 1) * 6);
+  let p = 0;
+  for (let j = 0; j < ny - 1; j++) {
+    for (let i = 0; i < nx - 1; i++) {
+      const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1;
+      idx[p++] = a; idx[p++] = c; idx[p++] = b;
+      idx[p++] = b; idx[p++] = c; idx[p++] = d;
+    }
+  }
+  const tg = new THREE.BufferGeometry();
+  tg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  tg.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  tg.setIndex(new THREE.BufferAttribute(idx, 1));
+  tg.computeVertexNormals();
+  const terrainMesh = new THREE.Mesh(tg, new THREE.MeshLambertMaterial({ vertexColors: true }));
+  terrainMesh.name = 'terrain';
+  scene.add(terrainMesh);
+
+  // ---------- water ----------
+  const waterMat = new THREE.MeshLambertMaterial({ color: '#3d7f9e', transparent: true, opacity: 0.95, side: THREE.DoubleSide });
+  const waterGroup = new THREE.Group();
+  for (const flat of world.w) {
+    const pts2 = [];
+    for (let i = 0; i < flat.length; i += 2) pts2.push(new THREE.Vector2(flat[i], flat[i + 1]));
+    let tris = [];
+    try { tris = THREE.ShapeUtils.triangulateShape(pts2, []); } catch (e) { tris = []; }
+    tris = tris.filter(t => t && isFinite(t.x) && isFinite(t.y));
+    if (tris.length < 3) continue;
+    const vp = new Float32Array(tris.length * 3);
+    for (let i = 0; i < tris.length; i++) {
+      vp[i * 3] = tris[i].x;
+      vp[i * 3 + 1] = hAt(tris[i].x, tris[i].y) * EX + 1.0;
+      vp[i * 3 + 2] = tris[i].y;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(vp, 3));
+    g.computeVertexNormals();
+    waterGroup.add(new THREE.Mesh(g, waterMat));
+  }
+  scene.add(waterGroup);
+
+  // ---------- land use tints (residential / industrial / institutions) ----------
+  const LU_COLOR = ['#8d8a76', '#9b9488', '#9d9c84', '#8d977a'];
+  const luGroup = new THREE.Group();
+  for (const [kind, flat] of (world.lu || [])) {
+    const pts2 = [];
+    for (let i = 0; i < flat.length; i += 2) pts2.push(new THREE.Vector2(flat[i], flat[i + 1]));
+    let tris = [];
+    try { tris = THREE.ShapeUtils.triangulateShape(pts2, []); } catch (e) { tris = []; }
+    tris = tris.filter(t => t && isFinite(t.x) && isFinite(t.y));
+    if (tris.length < 3) continue;
+    const vp = new Float32Array(tris.length * 3);
+    for (let i = 0; i < tris.length; i++) {
+      vp[i * 3] = tris[i].x;
+      vp[i * 3 + 1] = hAt(tris[i].x, tris[i].y) * EX + 0.7;
+      vp[i * 3 + 2] = tris[i].y;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(vp, 3));
+    g.computeVertexNormals();
+    luGroup.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({
+      color: LU_COLOR[kind] || '#8d8a76', transparent: true, opacity: 0.9, side: THREE.DoubleSide
+    })));
+  }
+  scene.add(luGroup);
+
+  // ---------- canals ----------
+  const canalGroup = new THREE.Group();
+  {
+    const verts = [], inds = [];
+    let n = 0;
+    const half = 9;
+    for (const flat of (world.c || [])) {
+      for (let s = 0; s < flat.length - 2; s += 2) {
+        const x1 = flat[s], z1 = flat[s + 1], x2 = flat[s + 2], z2 = flat[s + 3];
+        const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
+        if (len < 0.5) continue;
+        const pxn = (-dz / len) * half, pzn = (dx / len) * half;
+        for (const [vx, vz] of [[x1 + pxn, z1 + pzn], [x1 - pxn, z1 - pzn], [x2 - pxn, z2 - pzn], [x2 + pxn, z2 + pzn]]) {
+          verts.push(vx, hAt(vx, vz) * EX + 1.1, vz);
+        }
+        inds.push(n, n + 1, n + 2, n, n + 2, n + 3);
+        n += 4;
+      }
+    }
+    if (n) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+      g.setIndex(inds);
+      g.computeVertexNormals();
+      canalGroup.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: '#4d8ba6', side: THREE.DoubleSide })));
+    }
+  }
+  scene.add(canalGroup);
+
+  // ---------- roads ----------
+  const ROAD_STYLE = [
+    ['#f7cf5f', 26], // motorway
+    ['#f5cb6b', 22], // trunk
+    ['#f6d894', 16], // primary
+    ['#efe6c8', 12], // secondary
+    ['#e8e2cb', 9.5],// tertiary
+    ['#dcd7c2', 7],  // residential
+    ['#d4cfba', 6.5] // unclassified
+  ];
+  const roadGroup = new THREE.Group();
+  const roadGeoms = ROAD_STYLE.map(() => ({ v: [], i: [], n: 0 }));
+  for (const [cls, flat] of world.r) {
+    const st = roadGeoms[cls];
+    const wHalf = (ROAD_STYLE[cls][1] || 5) / 2;
+    const lift = 1.4 + cls * 0.12;
+    for (let s = 0; s < flat.length - 2; s += 2) {
+      const x1 = flat[s], z1 = flat[s + 1], x2 = flat[s + 2], z2 = flat[s + 3];
+      const dx = x2 - x1, dz = z2 - z1;
+      const len = Math.hypot(dx, dz);
+      if (len < 0.5) continue;
+      const px = (-dz / len) * wHalf, pz = (dx / len) * wHalf;
+      const base = st.n;
+      const verts = [
+        [x1 + px, z1 + pz], [x1 - px, z1 - pz],
+        [x2 - px, z2 - pz], [x2 + px, z2 + pz]
+      ];
+      for (const [vx, vz] of verts) {
+        st.v.push(vx, hAt(vx, vz) * EX + lift, vz);
+      }
+      st.i.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      st.n += 4;
+    }
+  }
+  roadGeoms.forEach((st, cls) => {
+    if (!st.n) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(st.v, 3));
+    g.setIndex(st.i);
+    g.computeVertexNormals();
+    roadGroup.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: ROAD_STYLE[cls][0], side: THREE.DoubleSide })));
+  });
+  scene.add(roadGroup);
+
+  // ---------- buildings ----------
+  const boxG = new THREE.BoxGeometry(1, 1, 1);
+  boxG.translate(0, 0.5, 0);
+  const bMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  const bCount = world.b.length;
+  const bMesh = new THREE.InstancedMesh(boxG, bMat, bCount);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pv = new THREE.Vector3();
+  const bCol = new THREE.Color();
+  const up = new THREE.Vector3(0, 1, 0);
+  for (let i = 0; i < bCount; i++) {
+    const [x, z, w10, d10, rotDeg, h10] = world.b[i];
+    const w = w10 / 10, d = d10 / 10, hh = h10 / 10;
+    pv.set(x, hAt(x, z) * EX - 0.5, z);
+    q.setFromAxisAngle(up, -rotDeg * Math.PI / 180);
+    sc.set(w, hh, d);
+    m4.compose(pv, q, sc);
+    bMesh.setMatrixAt(i, m4);
+    const shade = 0.62 + Math.min(0.3, hh / 90);
+    bCol.setRGB(shade * 0.97, shade * 0.95, shade * 0.90);
+    bMesh.setColorAt(i, bCol);
+  }
+  bMesh.instanceMatrix.needsUpdate = true;
+  if (bMesh.instanceColor) bMesh.instanceColor.needsUpdate = true;
+  bMesh.name = 'buildings';
+  scene.add(bMesh);
+
+  // ---------- labels ----------
+  const labelData = [
+    { name: 'منيا القمح', sub: 'Minya El Qamh', x: world.centers.mq[0], z: world.centers.mq[1] },
+    { name: 'الزقازيق', sub: 'Zagazig', x: world.centers.zag[0], z: world.centers.zag[1] }
+  ];
+  const labelHost = $('#labels');
+  const labelEls = labelData.map(d => {
+    const el = document.createElement('div');
+    el.className = 'town';
+    el.innerHTML = d.name + '<small>' + d.sub + '</small>';
+    labelHost.appendChild(el);
+    return el;
+  });
+  const labelVec = new THREE.Vector3();
+
+  // ---------- camera views ----------
+  const views = { all: null, mq: null, zag: null };
+  function buildViews() {
+    const asp = window.innerWidth / window.innerHeight;
+    const vfov = 48 * Math.PI / 180, hfov = 2 * Math.atan(Math.tan(vfov / 2) * asp);
+    const mq = world.centers.mq, zg = world.centers.zag;
+    const dx = zg[0] - mq[0], dz = zg[1] - mq[1];
+    const sep = Math.hypot(dx, dz);
+    const baseYaw = Math.atan2(-dz, dx);
+    if (asp >= 1.05) {
+      views.all = { target: new THREE.Vector3(0, 0, 0), dist: 19500, pitch: 0.86, yaw: 0.0 };
+    } else {
+      const yaw = baseYaw + Math.PI / 2;
+      const dv = (sep / 2 + 3800) / Math.tan(vfov / 2);
+      const dh = 6500 / Math.tan(hfov / 2);
+      views.all = {
+        target: new THREE.Vector3((mq[0] + zg[0]) / 2, 0, (mq[1] + zg[1]) / 2),
+        dist: Math.min(44000, Math.max(dv, dh) * 1.05), pitch: 1.12, yaw
+      };
+    }
+    views.mq = { target: new THREE.Vector3(mq[0], 0, mq[1]), dist: 4200, pitch: 0.72, yaw: 0.35 };
+    views.zag = { target: new THREE.Vector3(zg[0], 0, zg[1]), dist: 5200, pitch: 0.72, yaw: -0.35 };
+  }
+  buildViews();
+  function camPos(v) {
+    const y = Math.sin(v.pitch) * v.dist;
+    const r = Math.cos(v.pitch) * v.dist;
+    return new THREE.Vector3(
+      v.target.x + Math.sin(v.yaw) * r,
+      y,
+      v.target.z + Math.cos(v.yaw) * r
+    );
+  }
+  let flying = null;
+  function flyTo(name) {
+    const v = views[name];
+    if (!v) return;
+    const tgt = v.target.clone();
+    tgt.y = hAt(tgt.x, tgt.z) * EX;
+    flying = {
+      t: 0, dur: 1300,
+      p0: camera.position.clone(), p1: camPos(v),
+      t0: controls.target.clone(), t1: tgt
+    };
+    setActive(name === 'all' ? 'bAll' : name === 'mq' ? 'bMq' : 'bZag');
+  }
+  function setActive(id) {
+    ['bAll', 'bMq', 'bZag'].forEach(k => $('#' + k).classList.toggle('on', k === id));
+  }
+
+  // ---------- UI ----------
+  $('#bAll').onclick = () => flyTo('all');
+  $('#bMq').onclick = () => flyTo('mq');
+  $('#bZag').onclick = () => flyTo('zag');
+  $('#bBld').onclick = (e) => {
+    bMesh.visible = !bMesh.visible;
+    e.currentTarget.classList.toggle('on', bMesh.visible);
+  };
+
+  // ---------- start ----------
+  const startV = views.all;
+  camera.position.copy(camPos(startV));
+  controls.target.copy(startV.target);
+  controls.update();
+
+  // ---------- loop ----------
+  const clock = new THREE.Clock();
+  function frame() {
+    const dt = Math.min(50, clock.getDelta() * 1000);
+    if (flying) {
+      flying.t += dt;
+      const k = Math.min(1, flying.t / flying.dur);
+      const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+      camera.position.lerpVectors(flying.p0, flying.p1, e);
+      controls.target.lerpVectors(flying.t0, flying.t1, e);
+      if (k >= 1) flying = null;
+    }
+    controls.update();
+
+    // labels
+    for (let i = 0; i < labelData.length; i++) {
+      const d = labelData[i];
+      labelVec.set(d.x, hAt(d.x, d.z) * EX, d.z);
+      const dist = camera.position.distanceTo(labelVec);
+      labelVec.project(camera);
+      const el = labelEls[i];
+      const visible = labelVec.z < 1 && dist < 34000;
+      el.style.display = visible ? 'block' : 'none';
+      if (visible) {
+        el.style.left = ((labelVec.x * 0.5 + 0.5) * window.innerWidth) + 'px';
+        el.style.top = ((-labelVec.y * 0.5 + 0.5) * window.innerHeight) + 'px';
+        el.style.opacity = String(Math.max(0.25, 1 - dist / 34000));
+      }
+    }
+    renderer.render(scene, camera);
+    requestAnimationFrame(frame);
+  }
+
+  function onResize() {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight, false);
+    const wasAll = !flying && camera.position.distanceTo(controls.target) > 12000;
+    buildViews();
+    if (wasAll) setView('all');
+  }
+  window.addEventListener('resize', onResize);
+  window.addEventListener('orientationchange', () => setTimeout(onResize, 250));
+
+  // expose a little state for testing/screenshots
+  function setView(name) {
+    const v = views[name]; if (!v) return;
+    flying = null;
+    const tgt = v.target.clone(); tgt.y = hAt(tgt.x, tgt.z) * EX;
+    controls.target.copy(tgt);
+    camera.position.copy(camPos(v));
+    controls.update();
+    setActive(name === 'all' ? 'bAll' : name === 'mq' ? 'bMq' : 'bZag');
+  }
+  window.__map = {
+    flyTo, setView,
+    scene, camera, controls, renderer,
+    stats: { buildings: bCount, roads: world.r.length, water: world.w.length, nx, ny }
+  };
+
+  frame();
+  const lo = $('#loading');
+  lo.style.opacity = '0';
+  setTimeout(() => lo.remove(), 600);
+}
+
+load().then(main).catch(err => {
+  console.error(err);
+  fail('تعذر تحميل بيانات الخريطة: ' + err.message);
+  $('#loading').remove();
+});
+</script>
+</body>
+</html>
