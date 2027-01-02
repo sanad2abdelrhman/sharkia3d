@@ -110,22 +110,23 @@
         padding:8px 12px;border-radius:11px;font-size:13px;font-weight:700;display:none;
         border:1px solid rgba(255,255,255,.16);box-shadow:0 6px 18px rgba(0,0,0,.28)}
   #shint{position:fixed;top:calc(52px + env(safe-area-inset-top));right:12px;left:12px;margin:0 auto;
-        width:fit-content;max-width:min(86vw,460px);text-align:center;color:#fff;font-size:11.5px;
+        width:fit-content;max-width:min(90vw,460px);text-align:center;color:#fff;font-size:12.5px;
         background:rgba(15,23,32,.62);padding:5px 11px;border-radius:9px;line-height:1.5;
         text-shadow:0 1px 2px rgba(0,0,0,.55);display:none}
   body.street #sname,body.street #shint{display:block}
-  #joy{position:fixed;bottom:calc(22px + env(safe-area-inset-bottom));right:16px;width:176px;height:176px;
+  #joy{position:fixed;bottom:calc(26px + env(safe-area-inset-bottom));right:14px;width:156px;height:156px;
        border-radius:50%;background:rgba(255,255,255,.16);border:1.5px solid rgba(255,255,255,.45);
        display:none;touch-action:none;backdrop-filter:blur(3px)}
   body.street #joy{display:block}
-  #joy i{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;
+  #joy i{position:absolute;left:50%;top:50%;width:58px;height:58px;margin:-29px 0 0 -29px;border-radius:50%;
         background:rgba(255,255,255,.88);box-shadow:0 4px 14px rgba(0,0,0,.35);
         display:grid;place-items:center;font-size:20px;color:#4a5a66}
   #joy i::after{content:"✥";font-size:22px;line-height:1;opacity:.55}
   #joy::before{content:"امشِ";position:absolute;top:-22px;right:0;left:0;text-align:center;
         color:#fff;font-size:11px;text-shadow:0 1px 3px rgba(0,0,0,.7)}
-  #sExit{position:fixed;bottom:calc(24px + env(safe-area-inset-bottom));left:18px;display:none;
-        background:rgba(15,23,32,.86);color:#fff;border-color:rgba(255,255,255,.2);font-size:13px}
+  #sExit{position:fixed;bottom:calc(28px + env(safe-area-inset-bottom));left:14px;display:none;
+        background:rgba(15,23,32,.9);color:#fff;border-color:rgba(255,255,255,.2);font-size:13.5px;
+        padding:13px 17px;border-radius:14px}
   body.street #sExit{display:block}
   body.street #bWalk{display:none}
   body.street #dock{background:transparent;box-shadow:none}
@@ -1558,7 +1559,7 @@ function main({ terrain, world }) {
     const m = Math.hypot(dx, dy);
     if (m > 1) { dx /= m; dy /= m; }
     street.joy.x = dx; street.joy.y = -dy;
-    knob.style.transform = 'translate(' + (dx * 34) + 'px,' + (dy * 34) + 'px)';
+    knob.style.transform = 'translate(' + (dx * 30) + 'px,' + (dy * 30) + 'px)';
   }
   joyEl.addEventListener('pointerdown', (e) => { joyId = e.pointerId; joyEl.setPointerCapture(e.pointerId); joyMove(e); e.stopPropagation(); });
   joyEl.addEventListener('pointermove', (e) => { if (e.pointerId === joyId) joyMove(e); });
