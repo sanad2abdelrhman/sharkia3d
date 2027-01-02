@@ -894,15 +894,16 @@ function main({ terrain, world }) {
     for (const [cls, w, name, flat] of d.r) {
       const yj = (seg++ % 9) * 0.003;
       if (cls >= 8) { ribbon(side, flat, w / 2, 0.10 + yj); continue; }
+      const aw = w / 2 * 0.86;              // carriageway drawn narrower than OSM's nominal width
       ribbon(side, flat, w / 2 + 2.3, 0.05 + yj);
-      ribbon2(side, flat, w / 2, w / 2 + 2.3, 0.21);
-      kerbRibbon(kerb, flat, w / 2, 0.07, 0.21);
-      ribbon(asp, flat, w / 2, 0.10 + yj);
+      ribbon2(side, flat, aw, w / 2 + 2.3, 0.21);
+      kerbRibbon(kerb, flat, aw, 0.07, 0.21);
+      ribbon(asp, flat, aw, 0.10 + yj);
       if (cls <= 3) {
         dashes(mark, flat, 0.115 + yj, 0.16, 3.2, 4.2);
         if (w >= 10) {
           for (const sgn of [-1, 1]) {
-            const off = sgn * w / 2 - sgn * 0.55, edge = [];
+            const off = sgn * (w / 2 * 0.86) - sgn * 0.5, edge = [];
             for (let s = 0; s < flat.length - 2; s += 2) {
               const x1 = flat[s], z1 = flat[s + 1], x2 = flat[s + 2], z2 = flat[s + 3];
               const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
@@ -934,16 +935,16 @@ function main({ terrain, world }) {
           const t = nextCar - dist;
           const cxp = x1 + ux * t, czp = z1 + uz * t;
           const hsh = Math.abs(Math.round(cxp * 3.1 + czp * 7.3));
-          if (hsh % 5 !== 0) {
-            const sd = (hsh % 2) ? 1 : -1, off = w / 2 - 1.45;
+          if (hsh % 7 !== 0 && cls <= 5) {
+            const sd = (hsh % 2) ? 1 : -1, off = w / 2 * 0.86 - 1.25;
             carM.push([cxp + nx * off * sd, czp + nz * off * sd,
                        Math.atan2(ux, uz) + (sd > 0 ? Math.PI : 0), (hsh + cls) % 7]);
           }
-          nextCar += 12;
+          nextCar += 6.3;
         }
         if (cls <= 5) {
           for (let t = 14; t < len; t += 34) {
-            const sd = (peopleM.length % 2) ? 1 : -1, off = w / 2 + 1.7;
+            const sd = (peopleM.length % 2) ? 1 : -1, off = w / 2 * 0.86 + 1.05;
             if (peopleM.length < 260) peopleM.push([x1 + ux * t + nx * off * sd, z1 + uz * t + nz * off * sd, Math.atan2(ux, uz)]);
           }
         }
@@ -1210,24 +1211,64 @@ function main({ terrain, world }) {
     instances(poleM, [{ geo: poleGeo, mat: new THREE.MeshLambertMaterial({ color: '#6b6257' }), shadow: true },
                       { geo: barGeo, mat: metal, shadow: true }]);
 
-    // trees
+    // trees: lumpy canopies built from overlapping blobs, three silhouettes
     const allTrees = (d.t || []).concat(treeP);
     if (allTrees.length) {
-      const trunk = new THREE.CylinderGeometry(0.16, 0.22, 2.6, 6); trunk.translate(0, 1.3, 0);
-      const leaf = new THREE.IcosahedronGeometry(1.9, 1);
-      const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-      const it = new THREE.InstancedMesh(trunk, new THREE.MeshLambertMaterial({ color: '#6b5138' }), allTrees.length);
-      const il = new THREE.InstancedMesh(leaf, new THREE.MeshLambertMaterial({ color: '#4c7a3f', flatShading: true }), allTrees.length);
-      allTrees.forEach(([x, z, s], i) => {
-        qq.setFromAxisAngle(up, (i * 1.7) % 6.28);
-        m4.compose(new THREE.Vector3(x, 0, z), qq, new THREE.Vector3(s, s, s));
-        it.setMatrixAt(i, m4);
-        m4.compose(new THREE.Vector3(x, 3.0 * s, z), qq, new THREE.Vector3(s, s * 0.9, s));
-        il.setMatrixAt(i, m4);
+      const rnd = (i, k) => { const x = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); };
+      const canopy = (kind, seed) => {
+        const parts = [];
+        const n = kind === 0 ? 6 : (kind === 1 ? 5 : 7);
+        for (let i = 0; i < n; i++) {
+          const r = (0.55 + rnd(seed, i) * 0.5);
+          const g = new THREE.IcosahedronGeometry(r, 1);
+          const ang = rnd(seed + i, 7) * 6.283, rad = (i === 0 ? 0 : 0.55 + rnd(seed + i, 3) * 0.55);
+          const y = kind === 1 ? (i * 0.42 - 0.5) : ((rnd(seed + i, 5) - 0.5) * 0.9);
+          g.translate(Math.cos(ang) * rad * (kind === 1 ? 0.55 : 1), y, Math.sin(ang) * rad * (kind === 1 ? 0.55 : 1));
+          g.scale(kind === 2 ? 1.25 : 1, kind === 1 ? 1.35 : 0.92, kind === 2 ? 1.25 : 1);
+          parts.push(g);
+        }
+        return mergeGeos(parts);
+      };
+      const trunkG = (() => {
+        const t1 = new THREE.CylinderGeometry(.13, .22, 2.9, 7); t1.translate(0, 1.45, 0);
+        const b1 = new THREE.CylinderGeometry(.07, .11, 1.3, 5); b1.rotateZ(.5); b1.translate(.35, 2.5, .1);
+        const b2 = new THREE.CylinderGeometry(.06, .1, 1.1, 5); b2.rotateZ(-.6); b2.rotateY(1.1); b2.translate(-.3, 2.45, -.15);
+        return mergeGeos([t1, b1, b2]);
+      })();
+      const GREENS = ['#4c7a3f', '#3f6b39', '#5b8a45', '#476f38', '#618f4a', '#39603a'];
+      const groups = [[], [], []];
+      allTrees.forEach(([x, z, sc], i) => {
+        groups[i % 3].push({ x, z, s: sc * (0.82 + rnd(i, 11) * 0.5), lean: (rnd(i, 13) - 0.5) * 0.09, col: GREENS[i % GREENS.length] });
       });
-      it.instanceMatrix.needsUpdate = true; il.instanceMatrix.needsUpdate = true;
-      it.castShadow = true; il.castShadow = true;
-      grp.add(it); grp.add(il);
+      const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), eu = new THREE.Euler(0, 0, 0, 'YXZ'), cc = new THREE.Color();
+      const it = new THREE.InstancedMesh(trunkG, new THREE.MeshLambertMaterial({ color: '#6b5138' }), allTrees.length);
+      const tv = new THREE.Vector3(), one = new THREE.Vector3();
+      let ti = 0;
+      const place = (t, im, i, yOff, sc) => {
+        eu.set(t.lean, (i * 1.7) % 6.28, t.lean * .7);
+        qq.setFromEuler(eu);
+        tv.set(t.x, yOff, t.z);
+        one.set(sc, sc, sc);
+        m4.compose(tv, qq, one);
+        im.setMatrixAt(i, m4);
+      };
+      groups.forEach((list, k) => {
+        if (!list.length) return;
+        const geo = canopy(k, 3 + k * 17);
+        const im = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: '#ffffff', flatShading: true }), list.length);
+        list.forEach((t, i) => {
+          place(t, im, i, 2.55 * t.s, t.s);
+          cc.set(t.col); im.setColorAt(i, cc);
+          place(t, it, ti++, 0, t.s);
+        });
+        im.instanceMatrix.needsUpdate = true;
+        if (im.instanceColor) im.instanceColor.needsUpdate = true;
+        im.castShadow = true; im.receiveShadow = true;
+        grp.add(im);
+      });
+      it.instanceMatrix.needsUpdate = true;
+      it.castShadow = true;
+      grp.add(it);
     }
 
     // parked cars: extruded side profile, glass band, wheels, lights
